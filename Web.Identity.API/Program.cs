@@ -1,6 +1,9 @@
+using System.Text;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
 using Web.Identity.Domain;
 using Web.Identity.Repository;
 
@@ -35,9 +38,34 @@ builder.Services.AddIdentity<User, Role>(options =>
     options.Lockout.AllowedForNewUsers = true;
 })
 .AddEntityFrameworkStores<WebIdentityDbContext>()
+.AddRoleValidator<RoleValidator<Role>>()
+.AddRoleManager<RoleManager<Role>>()
+.AddSignInManager<SignInManager<User>>()
 .AddDefaultTokenProviders();
 
+var tokenSection = builder.Configuration.GetSection("AppSettings:Token");
 
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(
+                Encoding.UTF8.GetBytes(tokenSection["SecretKey"]!)),
+
+            ValidateIssuer = true,
+            ValidIssuer = tokenSection["Issuer"],
+
+            ValidateAudience = true,
+            ValidAudience = tokenSection["Audience"],
+
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.Zero
+        };
+    });
+
+builder.Services.AddCors();
 
 var app = builder.Build();
 
@@ -47,6 +75,11 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
+
+app.UseCors(x => x
+    .AllowAnyOrigin()
+    .AllowAnyMethod()
+    .AllowAnyHeader());
 
 app.UseHttpsRedirection();
 
