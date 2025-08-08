@@ -18,18 +18,15 @@ public class UserController : Controller
     private readonly IConfiguration _configuration;
     private readonly UserManager<User> _userManager;
     private readonly SignInManager<User> _signInManager;
-    private readonly IMapper _mapper;
 
     public UserController(
         IConfiguration configuration, 
         UserManager<User> userManager,
-        SignInManager<User> signInManager, 
-        IMapper mapper)
+        SignInManager<User> signInManager)
     {
         _configuration = configuration;
         _userManager = userManager;
         _signInManager = signInManager;
-        _mapper = mapper;
     }
     
     [HttpPost]
@@ -37,28 +34,30 @@ public class UserController : Controller
     {
         try
         {
-            var user = await _userManager.FindByNameAsync(userDto.FullName);
+            var user = await _userManager.FindByEmailAsync(userDto.Email);
 
-            if (user != null)
+            if (user == null)
             {
                 user = new User
                 {
                     FullName = userDto.FullName,
-                    Email = userDto.Email
+                    Email = userDto.Email,
+                    UserName = userDto.Email.ToLower()
                 };
             
                 var result = await _userManager.CreateAsync(user, userDto.Password);
             
                 if (result.Succeeded)
                 {
-                    var appUser = await _userManager.Users
-                        .FirstOrDefaultAsync(u => u.NormalizedUserName!.Equals(user.FullName, StringComparison.CurrentCultureIgnoreCase));
-                    
-                    var token = GenerateJWT(appUser).Result;
-                    var confimationEmail = Url.Action("ConfirmEmail", "User",
-                        new { token = token, email = user.Email }, Request.Scheme);
-                
-                    await System.IO.File.WriteAllTextAsync("confirmationEmail.txt", confimationEmail);
+                    return Ok(new
+                    {
+                        Message = "User created successfully",
+                        user = new UserDto
+                        {
+                            FullName = user.FullName,
+                            Email = user.Email
+                        }
+                    });
                 }
             }
 
@@ -69,7 +68,49 @@ public class UserController : Controller
             return this.StatusCode(StatusCodes.Status500InternalServerError, $"ERROR: {ex.Message}");
         }
     }
-    
+
+    [HttpPost("login")]
+    public async Task<IActionResult> Login(UserLoginDto userLoginDto)
+    {
+        try
+        {
+            var user = await _userManager.FindByEmailAsync(userLoginDto.Email);
+            
+            if (user == null)
+            {
+                return NotFound();
+            }
+            
+            var result = await _signInManager.CheckPasswordSignInAsync(user, userLoginDto.Password, false);
+
+            if (result.Succeeded)
+            {
+                var appUser = await _userManager.Users
+                    .FirstOrDefaultAsync(u => u.NormalizedEmail!.Equals(
+                        user.Email, 
+                        StringComparison.CurrentCultureIgnoreCase));
+                
+                return Ok(new
+                {
+                    Message = "User login successfully",
+                    user = new UserDto
+                    {
+                        FullName = appUser.FullName,
+                        Email = appUser.Email
+                    },
+                    token = await GenerateJWT(appUser)
+                });
+            }
+
+            return Unauthorized();
+        }
+        catch (Exception ex)
+        {
+            return this.StatusCode(StatusCodes.Status500InternalServerError, $"ERROR: {ex.Message}");
+        }
+    }
+
+
     private async Task<string> GenerateJWT(User user)
     {
         try
